@@ -44,3 +44,5 @@ dialog::backdrop{background:#000a}dialog .pic{aspect-ratio:auto;min-height:240px
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 [hidden]{display:none!important}
 .plant{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch}
+
+.ai p{margin:8px 0}.ai{margin-bottom:12px;overflow-wrap:anywhere}

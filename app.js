@@ -154,6 +154,27 @@ function photoPicker() {
   return { node: el('div', {}, el('label', { for: 'photo' }, 'Photo'), input, preview), async get() { await pending; return data ? data.split(',')[1] : null; } };
 }
 
+/* ---------- AI ---------- */
+const aiOf = id => (db.ai || []).filter(a => a.plant_id === id).reverse().sort((a, b) => byDate(b, a));
+const aiClass = s => s === 'Healthy' ? 'done' : 'due';
+function aiCard(a) {
+  const part = (name, text) => text && el('p', {}, el('b', {}, name + ': '), String(text));
+  return el('div', { class: 'card ai' }, el('p', {}, el('span', { class: aiClass(a.status) }, a.status), el('span', { class: 'soft small' }, ' ' + nice(a.date))),
+    part('Seen', a.observations), part('Likely next', a.prediction), part('Do this', a.advice));
+}
+function aiSection(id, title, button, action, empty, canRun) {
+  const list = aiOf(id);
+  const btn = el('button', { onclick: () => busy(btn, 'AI is looking… up to a minute', async () => {
+    const row = (await api(action, { plant_id: id })).data;
+    (db.ai = db.ai || []).push(row); toast('AI result saved'); if (!btn.isConnected) return; route();
+    document.getElementById('ai')?.scrollIntoView();
+  }) }, button);
+  return el('section', { id: 'ai' }, el('h2', {}, title), list.length ? aiCard(list[0]) : el('p', { class: 'soft' }, empty),
+    canRun && el('p', { style: 'margin:12px 0' }, btn),
+    list.length > 1 && el('details', {}, el('summary', {}, `Earlier results (${list.length - 1})`), list.slice(1, 13).map(aiCard)),
+    el('p', { class: 'soft small' }, 'AI can be wrong. Check the plant yourself before acting.'));
+}
+
 /* ---------- Home ---------- */
 const photosOf = id => db.photos.filter(p => p.plant_id === id).sort(byDate);
 function homeScreen() {
@@ -163,12 +184,14 @@ function homeScreen() {
     const ph = photosOf(p.id), last = ph[ph.length - 1], done = last && ph.some(x => x.date === today());
     return el('button', { class: 'plant', onclick: () => go('plant/' + p.id) }, photoBox(last && last.file_id, p.name),
       el('span', { class: 'body', style: 'display:block' }, el('b', {}, p.name), el('span', { class: 'small soft', style: 'display:block' }, p.type || p.id),
-        p.status !== 'archived' && el('span', { class: 'small ' + (done ? 'done' : 'due') }, done ? 'Photo taken today' : 'Photo due today')));
+        p.status !== 'archived' && el('span', { class: 'small ' + (done ? 'done' : 'due') }, done ? 'Photo taken today' : 'Photo due today'),
+        aiOf(p.id)[0] && el('span', { class: 'small ' + aiClass(aiOf(p.id)[0].status), style: 'display:block' }, 'AI: ' + aiOf(p.id)[0].status)));
   };
   show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'My plants'), el('p', { class: 'soft' }, !active.length ? 'Add your first plant to begin.' : left ? `${left} of ${active.length} still need today's photo` : "Today's photos are all done")),
       el('button', { class: 'plain', onclick: () => logout('') }, 'Log out')),
     el('div', { class: 'plants' }, active.map(card)),
     el('p', { style: 'margin:18px 0' }, el('button', { class: 'main', onclick: () => go('add') }, '+ Add plant')),
+    aiSection('ALL', 'Monthly report', 'Write report now', 'aiReport', 'Compares your plants once they have AI checks.', (db.ai || []).some(a => a.plant_id !== 'ALL')),
     old.length ? el('details', {}, el('summary', {}, `Archived (${old.length})`), el('div', { class: 'plants', style: 'margin-top:12px' }, old.map(card))) : '',
     el('p', { class: 'small' }, el('a', { href: db.sheetUrl, target: '_blank', rel: 'noopener', style: 'color:var(--leaf2)' }, 'Open the Google Sheet')));
 }
@@ -294,6 +317,7 @@ function plantScreen(p) {
   show(el('header', { class: 'bar' }, el('button', { class: 'plain', onclick: () => go('') }, '← My plants'), el('button', { onclick: () => go('edit/' + p.id) }, 'Edit')),
     el('h1', {}, p.name), el('p', { class: 'soft' }, facts),
     archived ? '' : el('h2', {}, "Today's entry"), archived ? '' : form,
+    aiSection(p.id, 'AI health check', 'Check now', 'aiCheck', photos.length ? 'No check yet.' : 'Add a photo first, then AI can check the plant.', photos.length > 0 && !archived),
     el('h2', {}, `Photos (${photos.length})`), photos.length ? thumbs : el('p', { class: 'soft' }, 'Your daily photos will appear here.'), el('p', {}, more),
     el('h2', {}, 'Growth'), ...(names.length ? names.map(m => chart(m, growth.filter(g => g.metric === m))) : [el('p', { class: 'soft' }, 'Add a measurement to start the chart.')]),
     el('h2', {}, 'History'), history.length ? el('ul', { class: 'hist' }, history.slice(0, 60).map(h => {

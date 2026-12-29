@@ -9,6 +9,7 @@ A personal web app for daily plant photos, measurements and care. The site runs 
 | `index.html`, `style.css`, `app.js` | The app |
 | `config.js` | The Apps Script web app URL |
 | `google-script/Code.gs` | The backend, with placeholder login details |
+| `google-script/AI.gs` | Gemini health checks, predictions and monthly report |
 
 ## Set up
 
@@ -30,4 +31,8 @@ Plant Growth Project/
     P001 Desert Rose/   P001_2026-12-29.jpg ...
 ```
 
-Photos stay private in Drive. The `AI Log` tab is reserved for AI reports, which are not built yet.
+Photos stay private in Drive. The `AI Log` tab holds the AI results.
+
+## AI
+
+Add `GEMINI_API_KEY` in **Project settings > Script properties**. Never commit the key. For automatic weekly checks, add a time-driven trigger for `weeklyChecks` on the Apps Script **Triggers** page.

@@ -41,7 +41,7 @@ function doPost(e) {
     if (req.action === 'login') return json_(login_(req));
     if (!validToken_(req.token)) return json_({ ok: false, code: 'AUTH', error: 'Please log in again.' });
 
-    const reads = { load: load_, images: images_ };
+    const reads = { load: loadAll_, images: images_, aiCheck: aiCheck_, aiReport: aiReport_ };
     const writes = { addPlant: addPlant_, updatePlant: updatePlant_, log: log_, remove: remove_ };
     if (reads[req.action]) return json_({ ok: true, data: reads[req.action](req) });
     if (writes[req.action]) {
