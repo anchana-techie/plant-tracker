@@ -50,6 +50,9 @@ const ICONS = {
   'chart-line': 'M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4',
   'report': 'M8 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h5.697 M18 14v4h4 M18 11v-4a2 2 0 0 0 -2 -2h-2 M8 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2 M14 18a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M8 11h4 M8 15h3',
   'history': 'M12 7v5l3 3 M13 20.94a9 9 0 1 0 -4.087 -.49 M4 21h5v-5',
+  'photo': 'M15 8h.01 M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12 M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5 M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3',
+  'table': 'M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14 M3 10h18 M10 3v18',
+  'refresh': 'M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4 M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4',
   'plus': 'M12 5l0 14 M5 12l14 0',
   'download': 'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2 M7 11l5 5l5 -5 M12 4l0 12'
 };
@@ -58,7 +61,16 @@ const CARE_ICONS = { Watered: 'droplet', Fertilised: 'seeding', Repotted: 'plant
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const nice = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const byDate = (a, b) => String(a.date).localeCompare(String(b.date));
-const show = (...kids) => { app.replaceChildren(...kids); scrollTo(0, 0); };
+const show = (...kids) => { app.replaceChildren(...kids.flat().filter(Boolean)); drawTabs(); scrollTo(0, 0); };
+/* Plants / Photos / Data buttons at the bottom of the screen, once logged in. */
+function drawTabs() {
+  document.getElementById('tabs')?.remove();
+  document.body.classList.toggle('tabs', !!db);
+  if (!db) return;
+  const page = location.hash.slice(1).split('/')[0], here = page === 'photos' || page === 'data' ? page : '';
+  document.body.append(el('nav', { id: 'tabs', 'aria-label': 'Main' }, [['', 'plant-2', 'Plants'], ['photos', 'photo', 'Photos'], ['data', 'table', 'Data']].map(([to, icon, name]) =>
+    el('button', { type: 'button', 'aria-current': to === here ? 'page' : undefined, onclick: () => go(to) }, ic(icon), name))));
+}
 let toastTimer;
 function toast(text) {
   const t = document.getElementById('toast');
@@ -216,24 +228,82 @@ function aiSection(id, title, button, action, empty, canRun) {
 }
 
 /* ---------- Home ---------- */
+/* A dead plant has a "Died" entry in its care log. It is also archived, so AI checks and reports skip it. */
+const deathOf = id => db.care.find(c => c.plant_id === id && c.action === 'Died');
+const isActive = p => p.status !== 'archived' && !deathOf(p.id);
+const plantName = id => id === 'ALL' ? 'All plants' : db.plants.find(p => p.id === id)?.name || id;
 const photosOf = id => db.photos.filter(p => p.plant_id === id).sort(byDate);
 function homeScreen() {
-  const active = db.plants.filter(p => p.status !== 'archived'), old = db.plants.filter(p => p.status === 'archived');
+  const active = db.plants.filter(isActive), dead = db.plants.filter(p => deathOf(p.id)), old = db.plants.filter(p => !isActive(p) && !deathOf(p.id));
   const left = active.filter(p => !photosOf(p.id).some(x => x.date === today())).length;
   const card = p => {
-    const ph = photosOf(p.id), last = ph[ph.length - 1], done = last && ph.some(x => x.date === today());
-    return el('button', { class: 'plant', onclick: () => go('plant/' + p.id) }, photoBox(last && last.file_id, p.name),
+    const ph = photosOf(p.id), last = ph[ph.length - 1], done = last && ph.some(x => x.date === today()), died = deathOf(p.id);
+    return el('button', { class: died ? 'plant dead' : 'plant', onclick: () => go('plant/' + p.id) }, photoBox(last && last.file_id, p.name),
       el('span', { class: 'body', style: 'display:block' }, el('b', {}, p.name), el('span', { class: 'small soft', style: 'display:block' }, p.type || p.id),
-        p.status !== 'archived' && el('span', { class: 'small ' + (done ? 'done' : 'due') }, done ? 'Photo taken today' : 'Photo due today'),
-        aiOf(p.id)[0] && el('span', { class: 'small ' + aiClass(aiOf(p.id)[0].status), style: 'display:block' }, 'AI: ' + aiOf(p.id)[0].status)));
+        died && el('span', { class: 'small soft' }, 'Died ' + nice(died.date)),
+        isActive(p) && el('span', { class: 'small ' + (done ? 'done' : 'due') }, done ? 'Photo taken today' : 'Photo due today'),
+        !died && aiOf(p.id)[0] && el('span', { class: 'small ' + aiClass(aiOf(p.id)[0].status), style: 'display:block' }, 'AI: ' + aiOf(p.id)[0].status)));
   };
   show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'My plants'), el('p', { class: 'soft' }, !active.length ? 'Add your first plant to begin.' : left ? `${left} of ${active.length} still need today's photo` : "Today's photos are all done")),
       el('button', { class: 'plain', onclick: () => logout('') }, 'Log out')),
-    el('div', { class: 'plants' }, active.map(card)),
+    el('div', { class: 'plants' }, active.map(card), dead.map(card)),
     el('p', { style: 'margin:18px 0' }, el('button', { class: 'main', onclick: () => go('add') }, ic('plus'), 'Add plant'), ' ', installButton()),
     aiSection('ALL', 'Monthly report', 'Write report now', 'aiReport', 'Compares your plants once they have AI checks.', (db.ai || []).some(a => a.plant_id !== 'ALL')),
-    old.length ? el('details', {}, el('summary', {}, `Archived (${old.length})`), el('div', { class: 'plants', style: 'margin-top:12px' }, old.map(card))) : '',
-    el('p', { class: 'small' }, el('a', { href: db.sheetUrl, target: '_blank', rel: 'noopener', style: 'color:var(--leaf2)' }, 'Open the Google Sheet')));
+    old.length ? el('details', {}, el('summary', {}, `Archived (${old.length})`), el('div', { class: 'plants', style: 'margin-top:12px' }, old.map(card))) : '');
+}
+
+/* ---------- All photos ---------- */
+const view = { plant: '', tab: 'Growth' };
+function plantFilter() {
+  const s = el('select', { id: 'which', onchange: () => { view.plant = s.value; route(); } }, el('option', { value: '' }, 'All plants'),
+    db.plants.map(p => el('option', { value: p.id, selected: p.id === view.plant }, p.name + (deathOf(p.id) ? ' (dead)' : ''))));
+  return el('div', {}, el('label', { for: 'which' }, 'Show'), s);
+}
+/* A photo grid, newest first, 24 at a time. Tapping one opens it full size. */
+function photoGrid(list, named) {
+  const thumbs = el('div', { class: 'photos' }), more = el('button', { onclick: () => grow() }, 'Show older photos');
+  let shown = 0;
+  const grow = () => {
+    list.slice().reverse().slice(shown, shown + 24).forEach(x => thumbs.append(el('button', { onclick: () => viewer(list, list.indexOf(x)) },
+      photoBox(x.file_id, `${plantName(x.plant_id)} on ${nice(x.date)}`), el('span', { class: 'd' }, named && el('b', {}, plantName(x.plant_id)), nice(x.date)))));
+    shown += 24; more.hidden = shown >= list.length;
+  };
+  grow();
+  return [thumbs, el('p', {}, more)];
+}
+function photosScreen() {
+  const list = db.photos.filter(p => !view.plant || p.plant_id === view.plant).sort(byDate);
+  show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'Photos'), el('p', { class: 'soft' }, list.length === 1 ? '1 photo' : list.length + ' photos'))),
+    plantFilter(), el('div', { style: 'height:16px' }),
+    list.length ? photoGrid(list, !view.plant) : el('p', { class: 'soft' }, 'No photos yet. Open a plant and add one under "Today\'s entry".'));
+}
+
+/* ---------- Data (the Google Sheet, read inside the app) ---------- */
+const SHEET = {
+  Growth: { rows: () => db.growth, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Measured: r => r.metric, Value: r => r.value } },
+  Care: { rows: () => db.care, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Action: r => r.action, Notes: r => r.notes } },
+  Photos: { rows: () => db.photos, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Photo: r => el('button', { onclick: () => viewer([r], 0) }, 'View') } },
+  'AI Log': { rows: () => db.ai || [], cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Status: r => r.status, Seen: r => r.observations, 'Likely next': r => r.prediction, 'Do this': r => r.advice } },
+  Plants: { rows: () => db.plants, cols: { ID: r => r.id, Name: r => r.name, Type: r => r.type, Status: r => deathOf(r.id) ? 'Dead' : r.status === 'archived' ? 'Archived' : 'Active', Got: r => nice(r.date_got), Pot: r => r.pot, Spot: r => r.spot, Measures: r => r.metrics.join(', ') } }
+};
+function dataScreen() {
+  const { rows, cols } = SHEET[view.tab], all = rows().filter(r => !view.plant || (r.plant_id || r.id) === view.plant);
+  const list = view.tab === 'Plants' ? all : all.slice().reverse().sort((a, b) => byDate(b, a));
+  const body = el('tbody'), more = el('button', { onclick: () => grow() }, 'Show more rows');
+  let shown = 0;
+  const grow = () => {
+    list.slice(shown, shown + 50).forEach(r => body.append(el('tr', {}, Object.values(cols).map(f => { const v = f(r); return el('td', {}, v instanceof Node ? v : String(v ?? '')); }))));
+    shown += 50; more.hidden = shown >= list.length;
+  };
+  grow();
+  const again = el('button', { onclick: () => busy(again, 'Refreshing…', async () => { db = (await api('load')).data; route(); toast('Up to date'); }) }, ic('refresh'), 'Refresh');
+  show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'Data'), el('p', { class: 'soft' }, 'Everything saved in your Google Sheet')), again),
+    el('div', { class: 'chips pick' }, Object.keys(SHEET).map(t => el('button', { 'aria-pressed': String(t === view.tab), onclick: () => { view.tab = t; route(); } }, t))),
+    plantFilter(), el('p', { class: 'soft small', style: 'margin:12px 0 6px' }, list.length === 1 ? '1 row' : list.length + ' rows'),
+    list.length ? el('div', { class: 'sheet', tabindex: 0, role: 'region', 'aria-label': view.tab + ' table' }, el('table', { class: view.tab === 'AI Log' ? 'wide' : '' }, el('thead', {}, el('tr', {}, Object.keys(cols).map(c => el('th', { scope: 'col' }, c)))), body))
+      : el('p', { class: 'soft' }, 'Nothing saved here yet.'),
+    el('p', { style: 'margin-top:12px' }, more),
+    el('p', { class: 'small' }, el('a', { href: db.sheetUrl, target: '_blank', rel: 'noopener', style: 'color:var(--leaf2)' }, 'Edit in Google Sheets')));
 }
 
 /* ---------- Add / edit ---------- */
@@ -300,13 +370,13 @@ function chart(metric, rows) {
   const diff = +(ys[ys.length - 1] - ys[0]).toFixed(2);
   return el('div', { class: 'card chart' }, el('b', {}, metric), el('span', { class: 'soft' }, ` ${ys[ys.length - 1]}${rows.length > 1 ? `, ${diff >= 0 ? '+' : ''}${diff} since ${nice(rows[0].date)}` : ''}`), s);
 }
-function viewer(plant, list, i) {
+function viewer(list, i) {
   const box = el('div'), cap = el('b');
   const step = n => { i = (i + n + list.length) % list.length; draw(); };
-  const draw = () => { box.replaceChildren(photoBox(list[i].file_id, `${plant.name} on ${nice(list[i].date)}`, true)); cap.textContent = `${nice(list[i].date)} (${i + 1} of ${list.length})`; };
+  const draw = () => { box.replaceChildren(photoBox(list[i].file_id, `${plantName(list[i].plant_id)} on ${nice(list[i].date)}`, true)); cap.textContent = `${plantName(list[i].plant_id)}, ${nice(list[i].date)} (${i + 1} of ${list.length})`; };
   const del = el('button', { onclick: () => removeEntry('photos', list[i], 'this photo', del, () => d.close()) }, 'Delete');
   const d = el('dialog', { onclose: () => d.remove() }, box, el('p', { style: 'margin:10px 0' }, cap),
-    el('div', { class: 'row' }, el('button', { onclick: () => step(-1) }, 'Older'), el('button', { onclick: () => step(1) }, 'Newer'), del, el('button', { onclick: () => d.close() }, 'Close')));
+    el('div', { class: 'row' }, list.length > 1 && el('button', { onclick: () => step(-1) }, 'Older'), list.length > 1 && el('button', { onclick: () => step(1) }, 'Newer'), del, el('button', { onclick: () => d.close() }, 'Close')));
   document.body.append(d); d.showModal(); draw();
 }
 function removeEntry(kind, row, what, btn, after) {
@@ -317,9 +387,28 @@ function removeEntry(kind, row, what, btn, after) {
     after?.(); route();
   });
 }
+function deadDialog(p) {
+  const date = el('input', { type: 'date', id: 'died', value: today(), max: today(), required: true });
+  const why = el('input', { id: 'why', maxlength: 500, placeholder: 'e.g. Root rot after heavy rain' });
+  const err = el('p', { class: 'err', role: 'alert' }), ok = el('button', { class: 'main' }, 'Mark as dead');
+  const d = el('dialog', { onclose: () => d.remove() }, el('h2', { style: 'margin:0 0 8px' }, `Mark ${p.name} as dead?`),
+    el('p', { class: 'soft' }, 'It turns grey and daily reminders and AI checks stop. All its photos and records stay. You can undo this.'),
+    el('form', { async onsubmit(e) {
+      e.preventDefault(); ok.disabled = true; ok.textContent = 'Saving…'; err.textContent = '';
+      const before = p.status;
+      try {
+        Object.assign(p, (await api('updatePlant', { id: p.id, status: 'archived' })).data);
+        try { merge((await api('log', { plant_id: p.id, date: date.value, care: ['Died'], notes: why.value })).data); }
+        catch (x) { if (before !== 'archived') await api('updatePlant', { id: p.id, status: before }).then(r => Object.assign(p, r.data)).catch(() => {}); throw x; }
+        toast(p.name + ' marked as dead'); route();
+      } catch (x) { err.textContent = x.message; ok.disabled = false; ok.textContent = 'Mark as dead'; }
+    } }, el('label', { for: 'died' }, 'Date'), date, el('label', { for: 'why' }, 'What happened (optional)'), why, err,
+      el('div', { class: 'row' }, el('button', { type: 'button', onclick: () => d.close() }, 'Cancel'), ok)));
+  document.body.append(d); d.showModal();
+}
 function plantScreen(p) {
   const photos = photosOf(p.id), growth = db.growth.filter(g => g.plant_id === p.id).sort(byDate), care = db.care.filter(c => c.plant_id === p.id);
-  const archived = p.status === 'archived';
+  const died = deathOf(p.id), archived = !isActive(p);
   const date = el('input', { type: 'date', id: 'date', value: today(), max: today(), required: true }), photo = photoPicker();
   const fields = p.metrics.map((m, i) => ({ m, i: el('input', { type: 'number', id: 'm' + i, min: 0, step: 'any', inputmode: 'decimal' }) }));
   const careChips = el('div', { class: 'chips' }, CARE.map(c => el('label', {}, el('input', { type: 'checkbox', value: c }), ic(CARE_ICONS[c]), c)));
@@ -340,31 +429,29 @@ function plantScreen(p) {
   const names = [...new Set([...p.metrics, ...growth.map(g => g.metric)])].filter(m => growth.some(g => g.metric === m));
   const history = [...growth.map(r => ({ kind: 'growth', r, t: `${r.metric}: ${r.value}` })), ...care.map(r => ({ kind: 'care', r, t: r.notes ? `${r.action}: ${r.notes}` : r.action }))].sort((a, b) => byDate(b.r, a.r));
   const facts = [p.id, p.type, p.pot, p.spot, p.date_got && 'since ' + nice(p.date_got)].filter(Boolean).join(', ');
-  const thumbs = el('div', { class: 'photos' });
-  let shown = 0;
-  const more = el('button', { onclick: () => grow() }, 'Show older photos');
-  const grow = () => {
-    photos.slice().reverse().slice(shown, shown + 24).forEach(x => thumbs.append(el('button', { onclick: () => viewer(p, photos, photos.indexOf(x)) }, photoBox(x.file_id, `${p.name} on ${nice(x.date)}`), el('span', { class: 'd' }, nice(x.date)))));
-    shown += 24; more.hidden = shown >= photos.length;
-  };
-  grow();
   const arch = el('button', {
     onclick: () => {
       if (!archived && !confirm(`Archive ${p.name}? Its photos and records are kept.`)) return;
       busy(arch, 'Saving…', async () => { Object.assign(p, (await api('updatePlant', { id: p.id, status: archived ? 'active' : 'archived' })).data); go(''); });
     }
   }, archived ? 'Restore plant' : 'Archive plant');
+  const alive = el('button', { onclick: () => busy(alive, 'Saving…', async () => {
+    Object.assign(p, (await api('updatePlant', { id: p.id, status: 'active' })).data);
+    for (const c of db.care.filter(c => c.plant_id === p.id && c.action === 'Died')) { await api('remove', { kind: 'care', id: c.id }); db.care = db.care.filter(x => x.id !== c.id); }
+    toast(p.name + ' is back with your plants'); route();
+  }) }, 'Mark as alive again');
   show(el('header', { class: 'bar' }, el('button', { class: 'plain', onclick: () => go('') }, '← My plants'), el('button', { onclick: () => go('edit/' + p.id) }, 'Edit')),
     el('h1', {}, p.name), el('p', { class: 'soft' }, facts),
+    died && el('div', { class: 'card gone' }, el('b', {}, 'Died ' + nice(died.date)), died.notes && el('p', {}, String(died.notes)), el('p', { class: 'soft small' }, 'Its photos and records are kept below.')),
     archived ? '' : el('h2', {}, "Today's entry"), archived ? '' : form,
     aiSection(p.id, 'AI health check', 'Check now', 'aiCheck', photos.length ? 'No check yet.' : 'Add a photo first, then AI can check the plant.', photos.length > 0 && !archived),
-    el('h2', {}, ic('camera'), `Photos (${photos.length})`), photos.length ? thumbs : el('p', { class: 'soft' }, 'Your daily photos will appear here.'), el('p', {}, more),
+    el('h2', {}, ic('camera'), `Photos (${photos.length})`), ...(photos.length ? photoGrid(photos) : [el('p', { class: 'soft' }, 'Your daily photos will appear here.')]),
     el('h2', {}, ic('chart-line'), 'Growth'), ...(names.length ? names.map(m => chart(m, growth.filter(g => g.metric === m))) : [el('p', { class: 'soft' }, 'Add a measurement to start the chart.')]),
     el('h2', {}, ic('history'), 'History'), history.length ? el('ul', { class: 'hist' }, history.slice(0, 60).map(h => {
       const b = el('button', { class: 'plain', 'aria-label': 'Delete ' + h.t, onclick: () => removeEntry(h.kind, h.r, `"${h.t}"`, b) }, 'Delete');
-      return el('li', {}, el('span', {}, h.t, el('span', { class: 'soft small', style: 'display:block' }, nice(h.r.date))), b);
+      return el('li', {}, el('span', {}, h.t, el('span', { class: 'soft small', style: 'display:block' }, nice(h.r.date))), h.r !== died && b);
     })) : el('p', { class: 'soft' }, 'Nothing logged yet.'),
-    el('div', { class: 'row', style: 'margin-top:28px' }, el('a', { href: p.folder_link, target: '_blank', rel: 'noopener', style: 'color:var(--leaf2);padding:10px 0' }, 'Open photo folder in Drive'), arch));
+    el('div', { class: 'row', style: 'margin-top:28px' }, el('a', { href: p.folder_link, target: '_blank', rel: 'noopener', style: 'color:var(--leaf2);padding:10px 0' }, 'Open photo folder in Drive'), died ? alive : [el('button', { onclick: () => deadDialog(p) }, 'Mark as dead'), arch]));
 }
 
 /* ---------- Routing (the phone's back button works) ---------- */
@@ -373,7 +460,7 @@ function route() {
   if (!db) return;
   document.querySelectorAll('dialog').forEach(d => d.remove());
   const [page, id] = location.hash.slice(1).split('/'), p = db.plants.find(x => x.id === id);
-  if (page === 'add') plantForm(); else if (page === 'edit' && p) plantForm(p); else if (page === 'plant' && p) plantScreen(p); else homeScreen();
+  if (page === 'add') plantForm(); else if (page === 'edit' && p) plantForm(p); else if (page === 'plant' && p) plantScreen(p); else if (page === 'photos') photosScreen(); else if (page === 'data') dataScreen(); else homeScreen();
 }
 addEventListener('hashchange', route);
 start();

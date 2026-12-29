@@ -61,3 +61,17 @@ button:has(>.ic){display:inline-flex;align-items:center;justify-content:center;g
 h2:has(>.ic),label:has(>.ic),summary>span{display:flex;align-items:center;gap:8px}summary>span{display:inline-flex;vertical-align:middle}
 h2>.ic,label>.ic,summary .ic{color:var(--mark)}
 .pic{align-content:center;gap:6px}.pic>.ic{width:34px;height:34px;color:var(--mark)}
+
+/* Bottom tabs, photos and data pages, dead plants */
+body.tabs{background-position:left bottom 60px,right bottom 60px,0 0}body.tabs #app{padding-bottom:210px}body.tabs #toast{bottom:76px}
+#tabs{position:fixed;inset:auto 0 0;display:flex;justify-content:center;background:var(--card);border-top:1px solid var(--line);z-index:2}
+#tabs button{flex:1 1 0;max-width:240px;flex-direction:column;gap:2px;border:0;border-radius:0;background:none;color:var(--soft);font-size:.8rem;min-height:60px;padding:6px}
+#tabs [aria-current]{color:var(--rose);font-weight:700}#tabs :focus-visible{outline-offset:-3px}
+.pick [aria-pressed=true]{background:var(--tint);border-color:var(--rose);font-weight:600}
+.sheet{overflow:auto;max-height:65vh;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+table{border-collapse:collapse;width:100%;font-size:.925rem}th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line);min-width:84px;max-width:260px;overflow-wrap:anywhere}
+th{position:sticky;top:0;background:var(--tint);color:var(--ink);white-space:nowrap}td:first-child{white-space:nowrap}.wide td:nth-child(n+4){min-width:240px}tr:last-child td{border-bottom:0}
+.photos span.d b{display:block;overflow-wrap:anywhere}
+.dead{background:#e9e7e5;border-color:#d2cfcc}.dead b,.dead .soft{color:#5c5855}.dead .pic{filter:grayscale(1);opacity:.6}
+.gone{background:#e9e7e5;border-color:#d2cfcc;color:#45413e;margin-top:14px}.gone .soft{color:#5c5855}
+@media(prefers-color-scheme:dark){.dead,.gone{background:#262524;border-color:#3d3b39}.dead b,.dead .soft,.gone,.gone .soft{color:#b3afab}}
