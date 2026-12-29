@@ -53,6 +53,7 @@ const ICONS = {
   'photo': 'M15 8h.01 M3 6a3 3 0 0 1 3 -3h12a3 3 0 0 1 3 3v12a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-12 M3 16l5 -5c.928 -.893 2.072 -.893 3 0l5 5 M14 14l1 -1c.928 -.893 2.072 -.893 3 0l3 3',
   'table': 'M3 5a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v14a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-14 M3 10h18 M10 3v18',
   'refresh': 'M20 11a8.1 8.1 0 0 0 -15.5 -2m-.5 -4v4h4 M4 13a8.1 8.1 0 0 0 15.5 2m.5 4v-4h-4',
+  'pencil': 'M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4 M13.5 6.5l4 4',
   'plus': 'M12 5l0 14 M5 12l14 0',
   'download': 'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2 M7 11l5 5l5 -5 M12 4l0 12'
 };
@@ -273,37 +274,107 @@ function photoGrid(list, named) {
 }
 function photosScreen() {
   const list = db.photos.filter(p => !view.plant || p.plant_id === view.plant).sort(byDate);
-  show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'Photos'), el('p', { class: 'soft' }, list.length === 1 ? '1 photo' : list.length + ' photos'))),
+  show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'Photos'), el('p', { class: 'soft' }, list.length === 1 ? '1 photo' : list.length + ' photos')), db.plants.length > 0 && el('button', { onclick: () => entryDialog('photos') }, ic('plus'), 'Add photo')),
     plantFilter(), el('div', { style: 'height:16px' }),
-    list.length ? photoGrid(list, !view.plant) : el('p', { class: 'soft' }, 'No photos yet. Open a plant and add one under "Today\'s entry".'));
+    list.length ? photoGrid(list, !view.plant) : el('p', { class: 'soft' }, 'No photos yet. Tap Add photo to start.'));
 }
+
+/* ---------- Add, edit or delete one entry ---------- */
+const KIND = { growth: 'measurement', care: 'care entry', photos: 'photo' };
+/* Pass row to edit it. Saving an edit writes the new entry first, then removes the old one, so nothing is lost if it fails halfway. */
+function entryDialog(kind, row) {
+  const lbl = (id, text, node) => el('div', {}, el('label', { for: id }, text), node);
+  const pick = (id, list, now) => el('select', { id }, list.map(([v, t]) => el('option', { value: v, selected: v === now }, t)));
+  const died = kind === 'care' && row?.action === 'Died';
+  const plant = pick('e-plant', db.plants.filter(p => !died || p.id === row.plant_id).map(p => [p.id, p.name + (deathOf(p.id) ? ' (dead)' : '')]), row?.plant_id || view.plant || db.plants.find(isActive)?.id);
+  const date = el('input', { type: 'date', id: 'e-date', value: row?.date || today(), max: today(), required: true });
+  const parts = [];
+  let metric, value, action, notes, photo;
+  if (kind === 'growth') {
+    metric = el('select', { id: 'e-metric' });
+    const fill = () => {
+      const p = db.plants.find(x => x.id === plant.value), all = [...new Set([row?.metric, ...p.metrics].filter(Boolean))], now = metric.value || row?.metric;
+      metric.replaceChildren(...all.map(m => el('option', { value: m, selected: m === now }, m)));
+    };
+    plant.addEventListener('change', fill); fill();
+    value = el('input', { type: 'number', id: 'e-value', min: 0, step: 'any', inputmode: 'decimal', required: true, value: row?.value });
+    parts.push(lbl('e-metric', 'What was measured', metric), lbl('e-value', 'Value', value));
+  } else if (kind === 'care') {
+    const list = died ? ['Died'] : [...new Set([...CARE, 'Note', row?.action].filter(Boolean))];
+    action = pick('e-action', list.map(a => [a, a]), row?.action);
+    notes = el('input', { id: 'e-notes', maxlength: 500, value: row?.notes });
+    parts.push(lbl('e-action', 'What you did', action), lbl('e-notes', 'Notes', notes));
+  } else if (!row) { photo = photoPicker(); parts.push(photo.node); }
+  const err = el('p', { class: 'err', role: 'alert' }), ok = el('button', { class: 'main' }, 'Save');
+  const del = row && !died && el('button', { type: 'button', onclick: async () => {
+    if (!confirm(`Delete this ${KIND[kind]}?`)) return;
+    del.disabled = ok.disabled = true; err.textContent = '';
+    try { await api('remove', { kind, id: row.id }); drop(); route(); toast('Deleted'); }
+    catch (x) { err.textContent = x.message; del.disabled = ok.disabled = false; }
+  } }, 'Delete');
+  const drop = () => { db[kind] = db[kind].filter(x => x.id !== row.id); };
+  const d = el('dialog', { onclose: () => d.remove() }, el('h2', { style: 'margin:0' }, (row ? 'Edit ' : 'Add ') + KIND[kind]),
+    el('form', { async onsubmit(e) {
+      e.preventDefault(); err.textContent = '';
+      const body = { plant_id: plant.value, date: date.value };
+      if (kind === 'growth') body.values = { [metric.value]: Number(value.value) };
+      if (kind === 'care') {
+        body.care = [action.value]; body.notes = notes.value.trim();
+        if (action.value === 'Note' && !body.notes) { err.textContent = 'Write the note first.'; return; }
+      }
+      if (row && row.plant_id === body.plant_id && row.date === body.date && (kind === 'photos' || (kind === 'growth' ? row.metric === metric.value && Number(row.value) === Number(value.value) : row.action === action.value && String(row.notes) === body.notes))) return d.close();
+      ok.disabled = true; ok.textContent = 'Saving…'; if (del) del.disabled = true;
+      let saved;
+      try {
+        if (kind === 'photos') {
+          if (row) {
+            const src = images.get('f:' + row.file_id) || (await api('images', { ids: [row.file_id], full: true })).data[row.file_id];
+            if (!src) throw new Error('This photo could not be loaded, so it was not changed.');
+            body.photo = src.split(',')[1];
+          } else { body.photo = await photo.get(); if (!body.photo) throw new Error('Choose a photo first.'); }
+        }
+        saved = (await api('log', body)).data; merge(saved);
+        if (row) {
+          if (kind === 'photos') for (const k of ['f:', 't:']) if (images.has(k + row.file_id)) images.set(k + saved.photos[0].file_id, images.get(k + row.file_id));
+          await api('remove', { kind, id: row.id }); drop();
+        }
+        route(); toast('Saved');
+      } catch (x) {
+        if (saved) { route(); toast('Saved, but the old entry is still there. Please delete it.'); return; }
+        err.textContent = x.message; ok.disabled = false; ok.textContent = 'Save'; if (del) del.disabled = false;
+      }
+    } }, lbl('e-plant', 'Plant', plant), parts, lbl('e-date', 'Date', date), err,
+      el('div', { class: 'row' }, del, el('button', { type: 'button', onclick: () => d.close() }, 'Cancel'), ok)));
+  document.body.append(d); d.showModal();
+}
+const editButton = (label, onclick) => el('button', { class: 'edit', 'aria-label': 'Edit ' + label, onclick }, ic('pencil'));
 
 /* ---------- Data (the Google Sheet, read inside the app) ---------- */
 const SHEET = {
-  Growth: { rows: () => db.growth, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Measured: r => r.metric, Value: r => r.value } },
-  Care: { rows: () => db.care, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Action: r => r.action, Notes: r => r.notes } },
-  Photos: { rows: () => db.photos, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Photo: r => el('button', { onclick: () => viewer([r], 0) }, 'View') } },
+  Growth: { kind: 'growth', rows: () => db.growth, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Value: r => r.value, Measured: r => r.metric } },
+  Care: { kind: 'care', rows: () => db.care, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Action: r => r.action, Notes: r => r.notes } },
+  Photos: { kind: 'photos', rows: () => db.photos, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Photo: r => el('button', { onclick: () => viewer([r], 0) }, 'View') } },
   'AI Log': { rows: () => db.ai || [], cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Status: r => r.status, Seen: r => r.observations, 'Likely next': r => r.prediction, 'Do this': r => r.advice } },
   Plants: { rows: () => db.plants, cols: { ID: r => r.id, Name: r => r.name, Type: r => r.type, Status: r => deathOf(r.id) ? 'Dead' : r.status === 'archived' ? 'Archived' : 'Active', Got: r => nice(r.date_got), Pot: r => r.pot, Spot: r => r.spot, Measures: r => r.metrics.join(', ') } }
 };
 function dataScreen() {
-  const { rows, cols } = SHEET[view.tab], all = rows().filter(r => !view.plant || (r.plant_id || r.id) === view.plant);
-  const list = view.tab === 'Plants' ? all : all.slice().reverse().sort((a, b) => byDate(b, a));
+  const { kind, rows, cols } = SHEET[view.tab], plants = view.tab === 'Plants', edits = kind || plants, all = rows().filter(r => !view.plant || (r.plant_id || r.id) === view.plant);
+  const list = plants ? all : all.slice().reverse().sort((a, b) => byDate(b, a));
   const body = el('tbody'), more = el('button', { onclick: () => grow() }, 'Show more rows');
   let shown = 0;
   const grow = () => {
-    list.slice(shown, shown + 50).forEach(r => body.append(el('tr', {}, Object.values(cols).map(f => { const v = f(r); return el('td', {}, v instanceof Node ? v : String(v ?? '')); }))));
+    list.slice(shown, shown + 50).forEach(r => body.append(el('tr', {}, edits && el('td', {}, editButton(plants ? r.name : `${plantName(r.plant_id)}, ${nice(r.date)}`, () => plants ? go('edit/' + r.id) : entryDialog(kind, r))), Object.values(cols).map(f => { const v = f(r); return el('td', {}, v instanceof Node ? v : String(v ?? '')); }))));
     shown += 50; more.hidden = shown >= list.length;
   };
   grow();
   const again = el('button', { onclick: () => busy(again, 'Refreshing…', async () => { db = (await api('load')).data; route(); toast('Up to date'); }) }, ic('refresh'), 'Refresh');
-  show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'Data'), el('p', { class: 'soft' }, 'Everything saved in your Google Sheet')), again),
+  show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'Data'), el('p', { class: 'soft' }, 'All your saved records')), again),
     el('div', { class: 'chips pick' }, Object.keys(SHEET).map(t => el('button', { 'aria-pressed': String(t === view.tab), onclick: () => { view.tab = t; route(); } }, t))),
-    plantFilter(), el('p', { class: 'soft small', style: 'margin:12px 0 6px' }, list.length === 1 ? '1 row' : list.length + ' rows'),
-    list.length ? el('div', { class: 'sheet', tabindex: 0, role: 'region', 'aria-label': view.tab + ' table' }, el('table', { class: view.tab === 'AI Log' ? 'wide' : '' }, el('thead', {}, el('tr', {}, Object.keys(cols).map(c => el('th', { scope: 'col' }, c)))), body))
+    plantFilter(), edits && db.plants.length + plants > 0 && el('p', { style: 'margin:14px 0' }, el('button', { class: 'main', onclick: () => plants ? go('add') : entryDialog(kind) }, ic('plus'), 'Add ' + (KIND[kind] || 'plant'))),
+    el('p', { class: 'soft small', style: 'margin:12px 0 6px' }, list.length === 1 ? '1 row' : list.length + ' rows'),
+    list.length ? el('div', { class: 'sheet', tabindex: 0, role: 'region', 'aria-label': view.tab + ' table' }, el('table', { class: view.tab === 'AI Log' ? 'wide' : '' }, el('thead', {}, el('tr', {}, edits && el('th', { scope: 'col' }, 'Edit'), Object.keys(cols).map(c => el('th', { scope: 'col' }, c)))), body))
       : el('p', { class: 'soft' }, 'Nothing saved here yet.'),
-    el('p', { style: 'margin-top:12px' }, more),
-    el('p', { class: 'small' }, el('a', { href: db.sheetUrl, target: '_blank', rel: 'noopener', style: 'color:var(--leaf2)' }, 'Edit in Google Sheets')));
+    el('p', { style: 'margin-top:12px' }, more));
 }
 
 /* ---------- Add / edit ---------- */
@@ -376,7 +447,7 @@ function viewer(list, i) {
   const draw = () => { box.replaceChildren(photoBox(list[i].file_id, `${plantName(list[i].plant_id)} on ${nice(list[i].date)}`, true)); cap.textContent = `${plantName(list[i].plant_id)}, ${nice(list[i].date)} (${i + 1} of ${list.length})`; };
   const del = el('button', { onclick: () => removeEntry('photos', list[i], 'this photo', del, () => d.close()) }, 'Delete');
   const d = el('dialog', { onclose: () => d.remove() }, box, el('p', { style: 'margin:10px 0' }, cap),
-    el('div', { class: 'row' }, list.length > 1 && el('button', { onclick: () => step(-1) }, 'Older'), list.length > 1 && el('button', { onclick: () => step(1) }, 'Newer'), del, el('button', { onclick: () => d.close() }, 'Close')));
+    el('div', { class: 'row' }, list.length > 1 && el('button', { onclick: () => step(-1) }, 'Older'), list.length > 1 && el('button', { onclick: () => step(1) }, 'Newer'), el('button', { onclick: () => { const x = list[i]; d.close(); entryDialog('photos', x); } }, 'Change date'), del, el('button', { onclick: () => d.close() }, 'Close')));
   document.body.append(d); d.showModal(); draw();
 }
 function removeEntry(kind, row, what, btn, after) {
@@ -448,10 +519,10 @@ function plantScreen(p) {
     el('h2', {}, ic('camera'), `Photos (${photos.length})`), ...(photos.length ? photoGrid(photos) : [el('p', { class: 'soft' }, 'Your daily photos will appear here.')]),
     el('h2', {}, ic('chart-line'), 'Growth'), ...(names.length ? names.map(m => chart(m, growth.filter(g => g.metric === m))) : [el('p', { class: 'soft' }, 'Add a measurement to start the chart.')]),
     el('h2', {}, ic('history'), 'History'), history.length ? el('ul', { class: 'hist' }, history.slice(0, 60).map(h => {
-      const b = el('button', { class: 'plain', 'aria-label': 'Delete ' + h.t, onclick: () => removeEntry(h.kind, h.r, `"${h.t}"`, b) }, 'Delete');
-      return el('li', {}, el('span', {}, h.t, el('span', { class: 'soft small', style: 'display:block' }, nice(h.r.date))), h.r !== died && b);
+      const b = editButton(h.t, () => entryDialog(h.kind, h.r));
+      return el('li', {}, el('span', {}, h.t, el('span', { class: 'soft small', style: 'display:block' }, nice(h.r.date))), b);
     })) : el('p', { class: 'soft' }, 'Nothing logged yet.'),
-    el('div', { class: 'row', style: 'margin-top:28px' }, el('a', { href: p.folder_link, target: '_blank', rel: 'noopener', style: 'color:var(--leaf2);padding:10px 0' }, 'Open photo folder in Drive'), died ? alive : [el('button', { onclick: () => deadDialog(p) }, 'Mark as dead'), arch]));
+    el('div', { class: 'row', style: 'margin-top:28px' }, died ? alive : [el('button', { onclick: () => deadDialog(p) }, 'Mark as dead'), arch]));
 }
 
 /* ---------- Routing (the phone's back button works) ---------- */

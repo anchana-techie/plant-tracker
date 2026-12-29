@@ -69,9 +69,12 @@ body.tabs{background-position:left bottom 60px,right bottom 60px,0 0}body.tabs #
 #tabs [aria-current]{color:var(--rose);font-weight:700}#tabs :focus-visible{outline-offset:-3px}
 .pick [aria-pressed=true]{background:var(--tint);border-color:var(--rose);font-weight:600}
 .sheet{overflow:auto;max-height:65vh;border:1px solid var(--line);border-radius:14px;background:var(--card)}
-table{border-collapse:collapse;width:100%;font-size:.925rem}th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line);min-width:84px;max-width:260px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;font-size:.925rem}th,td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--line);min-width:64px;max-width:260px;overflow-wrap:break-word}
 th{position:sticky;top:0;background:var(--tint);color:var(--ink);white-space:nowrap}td:first-child{white-space:nowrap}.wide td:nth-child(n+4){min-width:240px}tr:last-child td{border-bottom:0}
 .photos span.d b{display:block;overflow-wrap:anywhere}
 .dead{background:#e9e7e5;border-color:#d2cfcc}.dead b,.dead .soft{color:#5c5855}.dead .pic{filter:grayscale(1);opacity:.6}
 .gone{background:#e9e7e5;border-color:#d2cfcc;color:#45413e;margin-top:14px}.gone .soft{color:#5c5855}
 @media(prefers-color-scheme:dark){.dead,.gone{background:#262524;border-color:#3d3b39}.dead b,.dead .soft,.gone,.gone .soft{color:#b3afab}}
+.edit{border:0;background:none;color:var(--rose);padding:0;width:44px;min-height:44px;flex:none}.sheet .edit{margin:-10px 0 -10px -10px}
+.sheet:has(.edit) :is(th,td):first-child{min-width:52px;width:52px}.sheet:has(.edit) td:nth-child(2){white-space:nowrap}
+.sheet td:last-child{min-width:110px}
