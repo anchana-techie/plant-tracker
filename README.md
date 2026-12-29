@@ -7,6 +7,7 @@ A personal web app for daily plant photos, measurements and care. The site runs 
 | File | What it is |
 |---|---|
 | `index.html`, `style.css`, `app.js` | The app |
+| `manifest.webmanifest`, `sw.js` | Make the app installable and able to open offline |
 | `config.js` | The Apps Script web app URL |
 | `google-script/Code.gs` | The backend, with placeholder login details |
 | `google-script/AI.gs` | Gemini health checks, predictions and monthly report |
@@ -21,6 +22,13 @@ A personal web app for daily plant photos, measurements and care. The site runs 
 6. In the repo, open **Settings > Pages** and deploy from the `main` branch, `/ (root)`.
 
 After changing the script, use **Deploy > Manage deployments > Edit > New version** so the URL stays the same.
+
+## Install on a phone
+
+- **Android (Chrome):** tap **Install app** on the login or home page, or use the ⋮ menu > **Install app**.
+- **iPhone (Safari):** Share > **Add to Home Screen**.
+
+Saving and AI checks need internet.
 
 ## Where data is stored
 

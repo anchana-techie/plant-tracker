@@ -71,6 +71,28 @@ async function busy(btn, text, work) {
   finally { btn.disabled = false; btn.textContent = old; }
 }
 
+/* ---------- Install ---------- */
+let installEvent = null;
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvent = e; });
+addEventListener('appinstalled', () => { installEvent = null; document.querySelectorAll('.install').forEach(b => b.remove()); toast('Installed. Open Plants from your home screen.'); });
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* the app still works in the browser */ });
+
+function installButton() {
+  if (installed()) return null;
+  return el('button', { type: 'button', class: 'install', async onclick() {
+    if (installEvent) { const e = installEvent; installEvent = null; e.prompt(); return; }
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const steps = ios ? ['Open this page in Safari.', 'Tap the Share button.', 'Tap "Add to Home Screen", then "Add".']
+      : ['Open this page in Chrome.', 'Tap the ⋮ menu at the top right.', 'Tap "Install app" or "Add to Home screen".'];
+    const d = el('dialog', { onclose: () => d.remove() }, el('h2', { style: 'margin:0 0 8px' }, 'Install Plant Tracker'),
+      el('ol', { style: 'padding-left:22px' }, steps.map(t => el('li', {}, t))),
+      el('p', { class: 'soft small' }, 'Already installed? Open Plants from your home screen.'),
+      el('p', { style: 'margin-top:14px' }, el('button', { onclick: () => d.close() }, 'Close')));
+    document.body.append(d); d.showModal();
+  } }, 'Install app');
+}
+
 /* ---------- Login ---------- */
 function loginScreen(message = '') {
   const err = el('p', { class: 'err', role: 'alert' }, API ? message : 'Not connected yet: add your Apps Script URL to config.js.');
@@ -87,7 +109,7 @@ function loginScreen(message = '') {
       } catch (x) { err.textContent = x.message; btn.disabled = false; btn.textContent = 'Log in'; }
     }
   }, el('img', { src: 'icon.svg', alt: '' }), el('h1', {}, 'Plant Tracker'), el('p', { class: 'soft' }, 'Daily photos and growth for every plant.'),
-    el('label', { for: 'user' }, 'User name'), user, el('label', { for: 'pass' }, 'Password'), pass, btn, err)));
+    el('label', { for: 'user' }, 'User name'), user, el('label', { for: 'pass' }, 'Password'), pass, btn, err, installButton())));
 }
 function logout(message) {
   token = null; db = null; images.clear(); store.set('plantToken', null);
@@ -190,7 +212,7 @@ function homeScreen() {
   show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'My plants'), el('p', { class: 'soft' }, !active.length ? 'Add your first plant to begin.' : left ? `${left} of ${active.length} still need today's photo` : "Today's photos are all done")),
       el('button', { class: 'plain', onclick: () => logout('') }, 'Log out')),
     el('div', { class: 'plants' }, active.map(card)),
-    el('p', { style: 'margin:18px 0' }, el('button', { class: 'main', onclick: () => go('add') }, '+ Add plant')),
+    el('p', { style: 'margin:18px 0' }, el('button', { class: 'main', onclick: () => go('add') }, '+ Add plant'), ' ', installButton()),
     aiSection('ALL', 'Monthly report', 'Write report now', 'aiReport', 'Compares your plants once they have AI checks.', (db.ai || []).some(a => a.plant_id !== 'ALL')),
     old.length ? el('details', {}, el('summary', {}, `Archived (${old.length})`), el('div', { class: 'plants', style: 'margin-top:12px' }, old.map(card))) : '',
     el('p', { class: 'small' }, el('a', { href: db.sheetUrl, target: '_blank', rel: 'noopener', style: 'color:var(--leaf2)' }, 'Open the Google Sheet')));
