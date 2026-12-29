@@ -37,6 +37,24 @@ const svg = (tag, props, ...kids) => {
   n.append(...kids);
   return n;
 };
+/* Icons from Tabler Icons (MIT licence). */
+const ICONS = {
+  'camera': 'M5 7h1a2 2 0 0 0 2 -2a1 1 0 0 1 1 -1h6a1 1 0 0 1 1 1a2 2 0 0 0 2 2h1a2 2 0 0 1 2 2v9a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-9a2 2 0 0 1 2 -2 M9 13a3 3 0 1 0 6 0a3 3 0 0 0 -6 0',
+  'droplet': 'M7.502 19.423c2.602 2.105 6.395 2.105 8.996 0c2.602 -2.105 3.262 -5.708 1.566 -8.546l-4.89 -7.26c-.42 -.625 -1.287 -.803 -1.936 -.397a1.376 1.376 0 0 0 -.41 .397l-4.893 7.26c-1.695 2.838 -1.035 6.441 1.567 8.546',
+  'seeding': 'M12 10a6 6 0 0 0 -6 -6h-3v2a6 6 0 0 0 6 6h3 M12 14a6 6 0 0 1 6 -6h3v1a6 6 0 0 1 -6 6h-3 M12 20l0 -10',
+  'plant-2': 'M2 9a10 10 0 1 0 20 0 M12 19a10 10 0 0 1 10 -10 M2 9a10 10 0 0 1 10 10 M12 4a9.7 9.7 0 0 1 2.99 7.5 M9.01 11.5a9.7 9.7 0 0 1 2.99 -7.5',
+  'scissors': 'M3 7a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M3 17a3 3 0 1 0 6 0a3 3 0 1 0 -6 0 M8.6 8.6l10.4 10.4 M8.6 15.4l10.4 -10.4',
+  'arrows-move': 'M18 9l3 3l-3 3 M15 12h6 M6 9l-3 3l3 3 M3 12h6 M9 18l3 3l3 -3 M12 15v6 M15 6l-3 -3l-3 3 M12 3v6',
+  'ruler-2': 'M17 3l4 4l-14 14l-4 -4l14 -14 M16 7l-1.5 -1.5 M13 10l-1.5 -1.5 M10 13l-1.5 -1.5 M7 16l-1.5 -1.5',
+  'leaf': 'M5 21c.5 -4.5 2.5 -8 7 -10 M9 18c6.218 0 10.5 -3.288 11 -12v-2h-4.014c-9 0 -11.986 4 -12 9c0 1 0 3 2 5h3l.014 0',
+  'chart-line': 'M4 19l16 0 M4 15l4 -6l4 2l4 -5l4 4',
+  'report': 'M8 5h-2a2 2 0 0 0 -2 2v12a2 2 0 0 0 2 2h5.697 M18 14v4h4 M18 11v-4a2 2 0 0 0 -2 -2h-2 M8 5a2 2 0 0 1 2 -2h2a2 2 0 0 1 2 2a2 2 0 0 1 -2 2h-2a2 2 0 0 1 -2 -2 M14 18a4 4 0 1 0 8 0a4 4 0 1 0 -8 0 M8 11h4 M8 15h3',
+  'history': 'M12 7v5l3 3 M13 20.94a9 9 0 1 0 -4.087 -.49 M4 21h5v-5',
+  'plus': 'M12 5l0 14 M5 12l14 0',
+  'download': 'M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2 -2v-2 M7 11l5 5l5 -5 M12 4l0 12'
+};
+const ic = name => svg('svg', { class: 'ic', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: ICONS[name] }));
+const CARE_ICONS = { Watered: 'droplet', Fertilised: 'seeding', Repotted: 'plant-2', Pruned: 'scissors', Moved: 'arrows-move' };
 const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 const nice = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 const byDate = (a, b) => String(a.date).localeCompare(String(b.date));
@@ -64,11 +82,11 @@ async function api(action, body = {}) {
 
 /* Disables the button while work is running, so a double tap can't save twice. */
 async function busy(btn, text, work) {
-  const old = btn.textContent;
+  const old = [...btn.childNodes];
   btn.disabled = true; btn.textContent = text;
   try { return await work(); }
   catch (e) { toast(e.message); }
-  finally { btn.disabled = false; btn.textContent = old; }
+  finally { btn.disabled = false; btn.replaceChildren(...old); }
 }
 
 /* ---------- Install ---------- */
@@ -90,7 +108,7 @@ function installButton() {
       el('p', { class: 'soft small' }, 'Already installed? Open Plants from your home screen.'),
       el('p', { style: 'margin-top:14px' }, el('button', { onclick: () => d.close() }, 'Close')));
     document.body.append(d); d.showModal();
-  } }, 'Install app');
+  } }, ic('download'), 'Install app');
 }
 
 /* ---------- Login ---------- */
@@ -129,7 +147,7 @@ async function start() {
 /* ---------- Photos ---------- */
 let queue = [], timer;
 function photoBox(fileId, alt, full = false) {
-  const box = el('span', { class: 'pic' }, fileId ? 'Loading…' : 'No photo yet');
+  const box = el('span', { class: 'pic' }, fileId ? 'Loading…' : [ic('plant-2'), 'No photo yet']);
   if (!fileId) return box;
   const put = src => box.replaceChildren(src ? el('img', { src, alt }) : 'Photo unavailable');
   const key = (full ? 'f:' : 't:') + fileId;
@@ -173,7 +191,7 @@ function photoPicker() {
       pending = f ? shrink(f).then(d => { data = d; preview.src = d; preview.hidden = false; }).catch(e => { input.value = ''; toast(e.message); }) : null;
     }
   });
-  return { node: el('div', {}, el('label', { for: 'photo' }, 'Photo'), input, preview), async get() { await pending; return data ? data.split(',')[1] : null; } };
+  return { node: el('div', {}, el('label', { for: 'photo' }, ic('camera'), 'Photo'), input, preview), async get() { await pending; return data ? data.split(',')[1] : null; } };
 }
 
 /* ---------- AI ---------- */
@@ -191,7 +209,7 @@ function aiSection(id, title, button, action, empty, canRun) {
     (db.ai = db.ai || []).push(row); toast('AI result saved'); if (!btn.isConnected) return; route();
     document.getElementById('ai')?.scrollIntoView();
   }) }, button);
-  return el('section', { id: 'ai' }, el('h2', {}, title), list.length ? aiCard(list[0]) : el('p', { class: 'soft' }, empty),
+  return el('section', { id: 'ai' }, el('h2', {}, ic(id === 'ALL' ? 'report' : 'leaf'), title), list.length ? aiCard(list[0]) : el('p', { class: 'soft' }, empty),
     canRun && el('p', { style: 'margin:12px 0' }, btn),
     list.length > 1 && el('details', {}, el('summary', {}, `Earlier results (${list.length - 1})`), list.slice(1, 13).map(aiCard)),
     el('p', { class: 'soft small' }, 'AI can be wrong. Check the plant yourself before acting.'));
@@ -212,7 +230,7 @@ function homeScreen() {
   show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'My plants'), el('p', { class: 'soft' }, !active.length ? 'Add your first plant to begin.' : left ? `${left} of ${active.length} still need today's photo` : "Today's photos are all done")),
       el('button', { class: 'plain', onclick: () => logout('') }, 'Log out')),
     el('div', { class: 'plants' }, active.map(card)),
-    el('p', { style: 'margin:18px 0' }, el('button', { class: 'main', onclick: () => go('add') }, '+ Add plant'), ' ', installButton()),
+    el('p', { style: 'margin:18px 0' }, el('button', { class: 'main', onclick: () => go('add') }, ic('plus'), 'Add plant'), ' ', installButton()),
     aiSection('ALL', 'Monthly report', 'Write report now', 'aiReport', 'Compares your plants once they have AI checks.', (db.ai || []).some(a => a.plant_id !== 'ALL')),
     old.length ? el('details', {}, el('summary', {}, `Archived (${old.length})`), el('div', { class: 'plants', style: 'margin-top:12px' }, old.map(card))) : '',
     el('p', { class: 'small' }, el('a', { href: db.sheetUrl, target: '_blank', rel: 'noopener', style: 'color:var(--leaf2)' }, 'Open the Google Sheet')));
@@ -304,7 +322,7 @@ function plantScreen(p) {
   const archived = p.status === 'archived';
   const date = el('input', { type: 'date', id: 'date', value: today(), max: today(), required: true }), photo = photoPicker();
   const fields = p.metrics.map((m, i) => ({ m, i: el('input', { type: 'number', id: 'm' + i, min: 0, step: 'any', inputmode: 'decimal' }) }));
-  const careChips = el('div', { class: 'chips' }, CARE.map(c => el('label', {}, el('input', { type: 'checkbox', value: c }), c)));
+  const careChips = el('div', { class: 'chips' }, CARE.map(c => el('label', {}, el('input', { type: 'checkbox', value: c }), ic(CARE_ICONS[c]), c)));
   const notes = el('input', { id: 'notes', maxlength: 500, placeholder: 'e.g. Two leaves turning yellow' });
   const save = el('button', { class: 'main' }, "Save entry");
   const form = el('form', {
@@ -317,7 +335,7 @@ function plantScreen(p) {
       });
     }
   }, photo.node, el('label', { for: 'date' }, 'Date'), date,
-    el('details', {}, el('summary', { style: 'padding:12px 0;font-weight:600' }, 'Add measurements'), el('div', { class: 'row' }, fields.map((f, i) => el('div', {}, el('label', { for: 'm' + i }, f.m), f.i)))),
+    el('details', {}, el('summary', { style: 'padding:12px 0;font-weight:600' }, el('span', {}, ic('ruler-2'), 'Add measurements')), el('div', { class: 'row' }, fields.map((f, i) => el('div', {}, el('label', { for: 'm' + i }, f.m), f.i)))),
     el('p', { style: 'font-weight:600;margin:8px 0 6px' }, 'Care'), careChips, el('label', { for: 'notes' }, 'Notes'), notes, el('p', { style: 'margin-top:18px' }, save));
   const names = [...new Set([...p.metrics, ...growth.map(g => g.metric)])].filter(m => growth.some(g => g.metric === m));
   const history = [...growth.map(r => ({ kind: 'growth', r, t: `${r.metric}: ${r.value}` })), ...care.map(r => ({ kind: 'care', r, t: r.notes ? `${r.action}: ${r.notes}` : r.action }))].sort((a, b) => byDate(b.r, a.r));
@@ -340,9 +358,9 @@ function plantScreen(p) {
     el('h1', {}, p.name), el('p', { class: 'soft' }, facts),
     archived ? '' : el('h2', {}, "Today's entry"), archived ? '' : form,
     aiSection(p.id, 'AI health check', 'Check now', 'aiCheck', photos.length ? 'No check yet.' : 'Add a photo first, then AI can check the plant.', photos.length > 0 && !archived),
-    el('h2', {}, `Photos (${photos.length})`), photos.length ? thumbs : el('p', { class: 'soft' }, 'Your daily photos will appear here.'), el('p', {}, more),
-    el('h2', {}, 'Growth'), ...(names.length ? names.map(m => chart(m, growth.filter(g => g.metric === m))) : [el('p', { class: 'soft' }, 'Add a measurement to start the chart.')]),
-    el('h2', {}, 'History'), history.length ? el('ul', { class: 'hist' }, history.slice(0, 60).map(h => {
+    el('h2', {}, ic('camera'), `Photos (${photos.length})`), photos.length ? thumbs : el('p', { class: 'soft' }, 'Your daily photos will appear here.'), el('p', {}, more),
+    el('h2', {}, ic('chart-line'), 'Growth'), ...(names.length ? names.map(m => chart(m, growth.filter(g => g.metric === m))) : [el('p', { class: 'soft' }, 'Add a measurement to start the chart.')]),
+    el('h2', {}, ic('history'), 'History'), history.length ? el('ul', { class: 'hist' }, history.slice(0, 60).map(h => {
       const b = el('button', { class: 'plain', 'aria-label': 'Delete ' + h.t, onclick: () => removeEntry(h.kind, h.r, `"${h.t}"`, b) }, 'Delete');
       return el('li', {}, el('span', {}, h.t, el('span', { class: 'soft small', style: 'display:block' }, nice(h.r.date))), b);
     })) : el('p', { class: 'soft' }, 'Nothing logged yet.'),

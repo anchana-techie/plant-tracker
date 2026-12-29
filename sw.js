@@ -2,8 +2,8 @@
    App files: newest copy from the network, saved copy if the network is slow (4 s) or down.
    Google (login, plants, photos, AI) is never saved here. Life Tracker and Game Hub share this
    web address, so this file only touches its own cache. */
-const CACHE = 'plant-tracker-1';
-const FILES = ['./', 'style.css', 'config.js', 'app.js', 'icon.svg', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest'];
+const CACHE = 'plant-tracker-2';
+const FILES = ['./', 'style.css', 'config.js', 'app.js', 'icon.svg', 'icon-rose-192.png', 'icon-rose-512.png', 'leaves-top.svg', 'leaves-top-dark.svg', 'leaves-left.svg', 'leaves-left-dark.svg', 'leaves-right.svg', 'leaves-right-dark.svg', 'manifest.webmanifest'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();
