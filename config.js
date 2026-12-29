@@ -1,2 +1,2 @@
-// Paste the Apps Script web app URL (it ends in /exec) between the quotes.
-window.PLANT_API_URL = '';
+// The Apps Script web app URL.
+window.PLANT_API_URL = 'https://script.google.com/macros/s/AKfycbzYyXyky6s5UKOPdHtULK2NBVcR4E_hXiLFijQgxfneHP8wbInNmjSPGtKohXCf2w5EoQ/exec';

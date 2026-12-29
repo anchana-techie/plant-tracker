@@ -2,11 +2,11 @@
  * Plant Tracker - Google Apps Script backend.
  * Runs as the plant tracker Gmail account and stores everything in its Drive.
  *
- * LOGIN: set the user name and password here, inside the Apps Script editor.
- * Never commit the real password to a public GitHub repo.
+ * LOGIN: set LOGIN_USER below. Add the password in Apps Script under
+ * Project settings > Script properties, as LOGIN_PASSWORD. Never put it in this repo.
  */
 const LOGIN_USER = 'CHANGE_ME_USER';
-const LOGIN_PASSWORD = 'CHANGE_ME_PASSWORD';
+const LOGIN_PASSWORD = PropertiesService.getScriptProperties().getProperty('LOGIN_PASSWORD') || 'CHANGE_ME';
 
 const ROOT_NAME = 'Plant Growth Project';
 const SESSION_DAYS = 30;

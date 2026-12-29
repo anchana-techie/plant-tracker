@@ -13,7 +13,7 @@ A personal web app for daily plant photos, measurements and care. The site runs 
 ## Set up
 
 1. At [script.google.com](https://script.google.com), signed in to the plant tracker Gmail, create a project and paste in `google-script/Code.gs`.
-2. Set `LOGIN_USER` and `LOGIN_PASSWORD` **in the Apps Script editor only**. This repo is public, so the real password must never be committed.
+2. Set `LOGIN_USER` in the script. In **Project settings > Script properties**, add `LOGIN_PASSWORD` with your password. Never commit the password, because this repo is public.
 3. Choose `setup` in the function list, press **Run** and allow access.
 4. **Deploy > New deployment > Web app**. Execute as **Me**, access **Anyone**. Copy the `/exec` URL.
 5. Put that URL in `config.js`.
