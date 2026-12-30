@@ -78,3 +78,4 @@ th{position:sticky;top:0;background:var(--tint);color:var(--ink);white-space:now
 .edit{border:0;background:none;color:var(--rose);padding:0;width:44px;min-height:44px;flex:none}.sheet .edit{margin:-10px 0 -10px -10px}
 .sheet:has(.edit) :is(th,td):first-child{min-width:52px;width:52px}.sheet:has(.edit) td:nth-child(2){white-space:nowrap}
 .sheet td:last-child{min-width:110px}
+.plant .tag{align-self:flex-start;display:inline-block;background:var(--tint);color:var(--mark);border-radius:6px;padding:0 7px;margin:3px 0;font-weight:600;max-width:100%;overflow-wrap:anywhere}.plant .tag+span{display:block}.dead .tag{background:none;color:inherit;border:1px solid}

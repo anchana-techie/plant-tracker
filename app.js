@@ -16,6 +16,7 @@ const store = {
   set(k, v) { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* storage off */ } }
 };
 let token = store.get('plantToken');
+let me = store.get('plantPerson') || '';
 let db = null;
 const images = new Map();
 
@@ -66,8 +67,8 @@ const show = (...kids) => { app.replaceChildren(...kids.flat().filter(Boolean));
 /* Plants / Photos / Data buttons at the bottom of the screen, once logged in. */
 function drawTabs() {
   document.getElementById('tabs')?.remove();
-  document.body.classList.toggle('tabs', !!db);
-  if (!db) return;
+  document.body.classList.toggle('tabs', !!(db && me));
+  if (!db || !me) return;
   const page = location.hash.slice(1).split('/')[0], here = page === 'photos' || page === 'data' ? page : '';
   document.body.append(el('nav', { id: 'tabs', 'aria-label': 'Main' }, [['', 'plant-2', 'Plants'], ['photos', 'photo', 'Photos'], ['data', 'table', 'Data']].map(([to, icon, name]) =>
     el('button', { type: 'button', 'aria-current': to === here ? 'page' : undefined, onclick: () => go(to) }, ic(icon), name))));
@@ -78,6 +79,17 @@ function toast(text) {
   t.textContent = text; t.className = 'on';
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.className = ''; }, 3500);
 }
+
+/* Two or more people can share the login. A plant's owner is kept with its measurements in the Sheet, as "Owner: name". */
+const OWNER = 'Owner: ';
+function readOwner(p) {
+  p.owner = (p.metrics.find(m => m.startsWith(OWNER)) || '').slice(OWNER.length);
+  p.metrics = p.metrics.filter(m => !m.startsWith(OWNER));
+}
+const tidyName = v => v.replace(/[|\s]+/g, ' ').trim().slice(0, 30).trim();
+const people = () => [...new Set([me, ...db.plants.map(p => p.owner)].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+/* "anchu" and "Anchu" are the same person. */
+const knownName = v => { const n = tidyName(v); return db.plants.map(p => p.owner).find(x => x && x.toLowerCase() === n.toLowerCase()) || n; };
 
 async function api(action, body = {}) {
   let res;
@@ -90,6 +102,7 @@ async function api(action, body = {}) {
   }
   if (res.code === 'AUTH') { logout('Please log in again.'); throw new Error(res.error); }
   if (!res.ok) throw new Error(res.error);
+  if (action === 'load') res.data.plants.forEach(readOwner); else if (action === 'addPlant' || action === 'updatePlant') readOwner(res.data);
   return res;
 }
 
@@ -155,6 +168,28 @@ async function start() {
     if (!token) return;
     show(el('div', { style: 'padding:40px 0' }, el('p', {}, e.message), el('button', { onclick: start }, 'Try again')));
   }
+}
+
+/* ---------- Who is using this phone ---------- */
+function whoScreen() {
+  const owners = [...new Set(db.plants.map(p => p.owner).filter(Boolean))].sort((a, b) => a.localeCompare(b)), free = db.plants.filter(p => !p.owner);
+  const name = el('input', { id: 'me', maxlength: 30, required: true, autocomplete: 'given-name', value: me });
+  const mine = free.map(p => ({ p, box: el('input', { type: 'checkbox', value: p.id }) }));
+  const err = el('p', { class: 'err', role: 'alert' }), ok = el('button', { class: 'main' }, 'Continue');
+  show(el('main', { class: 'login' }, el('form', { async onsubmit(e) {
+    e.preventDefault(); err.textContent = '';
+    const n = knownName(name.value);
+    if (!n) { err.textContent = 'Type your name.'; return; }
+    ok.disabled = true; ok.textContent = 'Saving…';
+    try {
+      for (const { p, box } of mine) if (box.checked && !p.owner) Object.assign(p, (await api('updatePlant', { id: p.id, metrics: [...p.metrics, OWNER + n] })).data);
+      me = n; store.set('plantPerson', me); route();
+    } catch (x) { err.textContent = x.message; ok.disabled = false; ok.textContent = 'Continue'; }
+  } }, el('img', { src: 'icon.svg', alt: '' }), el('h1', {}, "Who's using this phone?"), el('p', { class: 'soft' }, 'New plants you add here get this name. Everyone still sees all the plants.'),
+    el('label', { for: 'me' }, 'Your name'), name,
+    owners.length > 0 && el('div', { class: 'chips', style: 'margin-top:10px' }, owners.map(o => el('button', { type: 'button', onclick: () => { name.value = o; } }, o))),
+    mine.length > 0 && el('div', {}, el('p', { style: 'font-weight:600;margin:16px 0 6px' }, 'Which of these are yours?'), el('div', { class: 'chips' }, mine.map(({ p, box }) => el('label', {}, box, p.name)))),
+    ok, err)));
 }
 
 /* ---------- Photos ---------- */
@@ -234,32 +269,43 @@ const deathOf = id => db.care.find(c => c.plant_id === id && c.action === 'Died'
 const isActive = p => p.status !== 'archived' && !deathOf(p.id);
 const plantName = id => id === 'ALL' ? 'All plants' : db.plants.find(p => p.id === id)?.name || id;
 const photosOf = id => db.photos.filter(p => p.plant_id === id).sort(byDate);
+const whoChange = () => { whoScreen(); document.getElementById('tabs')?.remove(); document.body.classList.remove('tabs'); };
 function homeScreen() {
-  const active = db.plants.filter(isActive), dead = db.plants.filter(p => deathOf(p.id)), old = db.plants.filter(p => !isActive(p) && !deathOf(p.id));
+  const names = [...new Set(db.plants.map(p => p.owner))].sort((a, b) => !a - !b || a.localeCompare(b));
+  if (!names.includes(view.owner)) view.owner = null;
+  const seen = db.plants.filter(p => view.owner === null || p.owner === view.owner);
+  const active = seen.filter(isActive), dead = seen.filter(p => deathOf(p.id)), old = seen.filter(p => !isActive(p) && !deathOf(p.id));
+  const whose = (value, text) => el('button', { 'aria-pressed': String(view.owner === value), onclick: () => { view.owner = value; route(); } }, text);
   const left = active.filter(p => !photosOf(p.id).some(x => x.date === today())).length;
   const card = p => {
     const ph = photosOf(p.id), last = ph[ph.length - 1], done = last && ph.some(x => x.date === today()), died = deathOf(p.id);
     return el('button', { class: died ? 'plant dead' : 'plant', onclick: () => go('plant/' + p.id) }, photoBox(last && last.file_id, p.name),
       el('span', { class: 'body', style: 'display:block' }, el('b', {}, p.name), el('span', { class: 'small soft', style: 'display:block' }, p.type || p.id),
+        p.owner && view.owner === null && el('span', { class: 'small tag' }, p.owner),
         died && el('span', { class: 'small soft' }, 'Died ' + nice(died.date)),
         isActive(p) && el('span', { class: 'small ' + (done ? 'done' : 'due') }, done ? 'Photo taken today' : 'Photo due today'),
         !died && aiOf(p.id)[0] && el('span', { class: 'small ' + aiClass(aiOf(p.id)[0].status), style: 'display:block' }, 'AI: ' + aiOf(p.id)[0].status)));
   };
-  show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'My plants'), el('p', { class: 'soft' }, !active.length ? 'Add your first plant to begin.' : left ? `${left} of ${active.length} still need today's photo` : "Today's photos are all done")),
+  show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'Our plants'), el('p', { class: 'soft' }, !db.plants.length ? 'Add your first plant to begin.' : !active.length ? 'No growing plants here' : left ? `${left} of ${active.length} still need today's photo` : "Today's photos are all done")),
       el('button', { class: 'plain', onclick: () => logout('') }, 'Log out')),
+    names.length > 1 && el('div', { class: 'chips pick', role: 'group', 'aria-label': 'Whose plants', style: 'margin-bottom:14px' }, whose(null, 'All'), names.map(n => whose(n, n || 'No owner'))),
     el('div', { class: 'plants' }, active.map(card), dead.map(card)),
     el('p', { style: 'margin:18px 0' }, el('button', { class: 'main', onclick: () => go('add') }, ic('plus'), 'Add plant'), ' ', installButton()),
     aiSection('ALL', 'Monthly report', 'Write report now', 'aiReport', 'Compares your plants once they have AI checks.', (db.ai || []).some(a => a.plant_id !== 'ALL')),
-    old.length ? el('details', {}, el('summary', {}, `Archived (${old.length})`), el('div', { class: 'plants', style: 'margin-top:12px' }, old.map(card))) : '');
+    old.length ? el('details', {}, el('summary', {}, `Archived (${old.length})`), el('div', { class: 'plants', style: 'margin-top:12px' }, old.map(card))) : '',
+    el('p', { class: 'soft small', style: 'margin-top:16px' }, `This phone is used by ${me}. `, el('button', { class: 'plain', onclick: whoChange }, 'Change')));
 }
 
 /* ---------- All photos ---------- */
-const view = { plant: '', tab: 'Growth' };
+const view = { owner: null, plant: '', tab: 'Growth' };
 function plantFilter() {
   const s = el('select', { id: 'which', onchange: () => { view.plant = s.value; route(); } }, el('option', { value: '' }, 'All plants'),
+    [...new Set(db.plants.map(p => p.owner).filter(Boolean))].map(o => el('option', { value: OWNER + o, selected: OWNER + o === view.plant }, `All of ${o}'s plants`)),
     db.plants.map(p => el('option', { value: p.id, selected: p.id === view.plant }, p.name + (deathOf(p.id) ? ' (dead)' : ''))));
   return el('div', {}, el('label', { for: 'which' }, 'Show'), s);
 }
+/* The filter is empty (everything), one plant's id, or "Owner: name". */
+const inView = id => !view.plant || id === view.plant || (view.plant.startsWith(OWNER) && OWNER + db.plants.find(p => p.id === id)?.owner === view.plant);
 /* A photo grid, newest first, 24 at a time. Tapping one opens it full size. */
 function photoGrid(list, named) {
   const thumbs = el('div', { class: 'photos' }), more = el('button', { onclick: () => grow() }, 'Show older photos');
@@ -273,10 +319,10 @@ function photoGrid(list, named) {
   return [thumbs, el('p', {}, more)];
 }
 function photosScreen() {
-  const list = db.photos.filter(p => !view.plant || p.plant_id === view.plant).sort(byDate);
+  const list = db.photos.filter(p => inView(p.plant_id)).sort(byDate);
   show(el('header', { class: 'bar' }, el('div', {}, el('h1', {}, 'Photos'), el('p', { class: 'soft' }, list.length === 1 ? '1 photo' : list.length + ' photos')), db.plants.length > 0 && el('button', { onclick: () => entryDialog('photos') }, ic('plus'), 'Add photo')),
     plantFilter(), el('div', { style: 'height:16px' }),
-    list.length ? photoGrid(list, !view.plant) : el('p', { class: 'soft' }, 'No photos yet. Tap Add photo to start.'));
+    list.length ? photoGrid(list, !db.plants.some(p => p.id === view.plant)) : el('p', { class: 'soft' }, 'No photos yet. Tap Add photo to start.'));
 }
 
 /* ---------- Add, edit or delete one entry ---------- */
@@ -286,7 +332,7 @@ function entryDialog(kind, row) {
   const lbl = (id, text, node) => el('div', {}, el('label', { for: id }, text), node);
   const pick = (id, list, now) => el('select', { id }, list.map(([v, t]) => el('option', { value: v, selected: v === now }, t)));
   const died = kind === 'care' && row?.action === 'Died';
-  const plant = pick('e-plant', db.plants.filter(p => !died || p.id === row.plant_id).map(p => [p.id, p.name + (deathOf(p.id) ? ' (dead)' : '')]), row?.plant_id || view.plant || db.plants.find(isActive)?.id);
+  const plant = pick('e-plant', db.plants.filter(p => !died || p.id === row.plant_id).map(p => [p.id, p.name + (deathOf(p.id) ? ' (dead)' : '')]), row?.plant_id || (db.plants.find(p => p.id === view.plant) || db.plants.find(p => isActive(p) && inView(p.id)) || db.plants.find(isActive))?.id);
   const date = el('input', { type: 'date', id: 'e-date', value: row?.date || today(), max: today(), required: true });
   const parts = [];
   let metric, value, action, notes, photo;
@@ -355,10 +401,10 @@ const SHEET = {
   Care: { kind: 'care', rows: () => db.care, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Action: r => r.action, Notes: r => r.notes } },
   Photos: { kind: 'photos', rows: () => db.photos, cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Photo: r => el('button', { onclick: () => viewer([r], 0) }, 'View') } },
   'AI Log': { rows: () => db.ai || [], cols: { Date: r => nice(r.date), Plant: r => plantName(r.plant_id), Status: r => r.status, Seen: r => r.observations, 'Likely next': r => r.prediction, 'Do this': r => r.advice } },
-  Plants: { rows: () => db.plants, cols: { ID: r => r.id, Name: r => r.name, Type: r => r.type, Status: r => deathOf(r.id) ? 'Dead' : r.status === 'archived' ? 'Archived' : 'Active', Got: r => nice(r.date_got), Pot: r => r.pot, Spot: r => r.spot, Measures: r => r.metrics.join(', ') } }
+  Plants: { rows: () => db.plants, cols: { ID: r => r.id, Name: r => r.name, Owner: r => r.owner, Type: r => r.type, Status: r => deathOf(r.id) ? 'Dead' : r.status === 'archived' ? 'Archived' : 'Active', Got: r => nice(r.date_got), Pot: r => r.pot, Spot: r => r.spot, Measures: r => r.metrics.join(', ') } }
 };
 function dataScreen() {
-  const { kind, rows, cols } = SHEET[view.tab], plants = view.tab === 'Plants', edits = kind || plants, all = rows().filter(r => !view.plant || (r.plant_id || r.id) === view.plant);
+  const { kind, rows, cols } = SHEET[view.tab], plants = view.tab === 'Plants', edits = kind || plants, all = rows().filter(r => inView(r.plant_id || r.id));
   const list = plants ? all : all.slice().reverse().sort((a, b) => byDate(b, a));
   const body = el('tbody'), more = el('button', { onclick: () => grow() }, 'Show more rows');
   let shown = 0;
@@ -386,6 +432,9 @@ function plantForm(plant) {
   const pot = f('pot', 'Pot', plant?.pot, { placeholder: 'e.g. Blue, 8 inch' });
   const spot = f('spot', 'Spot', plant?.spot, { placeholder: 'e.g. Balcony, morning sun' });
   const photo = plant ? null : photoPicker();
+  const now = plant ? plant.owner : me, other = el('input', { id: 'newowner', maxlength: 30, placeholder: 'Their name', 'aria-label': 'Their name', hidden: true, style: 'margin-top:8px' });
+  const owner = el('select', { id: 'owner', onchange: () => { other.hidden = owner.value !== '+'; if (!other.hidden) other.focus(); } },
+    plant && !plant.owner && el('option', { value: '', selected: true }, 'No owner'), people().map(n => el('option', { value: n, selected: n === now }, n)), el('option', { value: '+' }, 'Someone else…'));
   const chips = el('div', { class: 'chips' });
   const chip = (m, on) => chips.append(el('label', {}, el('input', { type: 'checkbox', value: m, checked: on }), m));
   const fill = on => { chips.replaceChildren(); [...new Set([...on, ...ALL_METRICS])].forEach(m => chip(m, on.includes(m))); };
@@ -405,6 +454,9 @@ function plantForm(plant) {
         e.preventDefault(); addOwn();
         const metrics = [...chips.querySelectorAll('input:checked')].map(i => i.value);
         if (!metrics.length) return toast('Tick at least one thing to measure.');
+        const whose = owner.value === '+' ? knownName(other.value) : owner.value;
+        if (owner.value === '+' && !whose) return toast("Type the owner's name.");
+        if (whose) metrics.push(OWNER + whose);
         const body = { name: name.i.value, type: type.i.value, date_got: got.i.value, pot: pot.i.value, spot: spot.i.value, metrics };
         busy(save, 'Saving…', async () => {
           const pic = photo && await photo.get();
@@ -416,7 +468,7 @@ function plantForm(plant) {
           go('plant/' + saved.id);
         });
       }
-    }, name.n, type.n, el('div', { class: 'row' }, got.n, pot.n, spot.n), photo?.node,
+    }, name.n, el('div', {}, el('label', { for: 'owner' }, 'Whose plant'), owner, other), type.n, el('div', { class: 'row' }, got.n, pot.n, spot.n), photo?.node,
       !plant && el('div', {}, el('label', { for: 'kind' }, 'Kind of plant'), kind),
       el('p', { style: 'font-weight:600;margin:14px 0 6px' }, 'What to measure'), chips,
       el('label', { for: 'own' }, 'Add your own measurement'), el('div', { style: 'display:flex;gap:8px' }, own, el('button', { type: 'button', onclick: addOwn }, 'Add')),
@@ -499,7 +551,7 @@ function plantScreen(p) {
     el('p', { style: 'font-weight:600;margin:8px 0 6px' }, 'Care'), careChips, el('label', { for: 'notes' }, 'Notes'), notes, el('p', { style: 'margin-top:18px' }, save));
   const names = [...new Set([...p.metrics, ...growth.map(g => g.metric)])].filter(m => growth.some(g => g.metric === m));
   const history = [...growth.map(r => ({ kind: 'growth', r, t: `${r.metric}: ${r.value}` })), ...care.map(r => ({ kind: 'care', r, t: r.notes ? `${r.action}: ${r.notes}` : r.action }))].sort((a, b) => byDate(b.r, a.r));
-  const facts = [p.id, p.type, p.pot, p.spot, p.date_got && 'since ' + nice(p.date_got)].filter(Boolean).join(', ');
+  const facts = [p.owner && p.owner + "'s plant", p.id, p.type, p.pot, p.spot, p.date_got && 'since ' + nice(p.date_got)].filter(Boolean).join(', ');
   const arch = el('button', {
     onclick: () => {
       if (!archived && !confirm(`Archive ${p.name}? Its photos and records are kept.`)) return;
@@ -511,7 +563,7 @@ function plantScreen(p) {
     for (const c of db.care.filter(c => c.plant_id === p.id && c.action === 'Died')) { await api('remove', { kind: 'care', id: c.id }); db.care = db.care.filter(x => x.id !== c.id); }
     toast(p.name + ' is back with your plants'); route();
   }) }, 'Mark as alive again');
-  show(el('header', { class: 'bar' }, el('button', { class: 'plain', onclick: () => go('') }, '← My plants'), el('button', { onclick: () => go('edit/' + p.id) }, 'Edit')),
+  show(el('header', { class: 'bar' }, el('button', { class: 'plain', onclick: () => go('') }, '← Our plants'), el('button', { onclick: () => go('edit/' + p.id) }, 'Edit')),
     el('h1', {}, p.name), el('p', { class: 'soft' }, facts),
     died && el('div', { class: 'card gone' }, el('b', {}, 'Died ' + nice(died.date)), died.notes && el('p', {}, String(died.notes)), el('p', { class: 'soft small' }, 'Its photos and records are kept below.')),
     archived ? '' : el('h2', {}, "Today's entry"), archived ? '' : form,
@@ -529,6 +581,7 @@ function plantScreen(p) {
 function go(path) { if (location.hash.slice(1) === path) route(); else location.hash = path; }
 function route() {
   if (!db) return;
+  if (!me) return whoScreen();
   document.querySelectorAll('dialog').forEach(d => d.remove());
   const [page, id] = location.hash.slice(1).split('/'), p = db.plants.find(x => x.id === id);
   if (page === 'add') plantForm(); else if (page === 'edit' && p) plantForm(p); else if (page === 'plant' && p) plantScreen(p); else if (page === 'photos') photosScreen(); else if (page === 'data') dataScreen(); else homeScreen();
